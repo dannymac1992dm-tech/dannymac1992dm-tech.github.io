@@ -1928,7 +1928,7 @@ const App=(()=>{
   const ring=$('cring'), HOLD=1000; let holdStart=0,holding=false,raf=0,pid=null;
   function holdFrame(){ if(!holding)return; const u=Math.min(1,(performance.now()-holdStart)/HOLD); ring.style.strokeDashoffset=213.6*(1-u);
     if(u>=1){holding=false;ring.style.strokeDashoffset=213.6; if(where!=='home'){ show('home'); return; } parentPassed=true;openPanel();return;} raf=requestAnimationFrame(holdFrame); }
-  corner.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); try{Snd.resume();}catch(_){} holding=true; holdStart=performance.now(); pid=e.pointerId; try{corner.setPointerCapture(pid)}catch(_){} raf=requestAnimationFrame(holdFrame); });
+  corner.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); try{Snd.resume();}catch(_){} if(where!=='home'){ show('home'); return; } holding=true; holdStart=performance.now(); pid=e.pointerId; try{corner.setPointerCapture(pid)}catch(_){} raf=requestAnimationFrame(holdFrame); });
   const endHold=e=>{ if(e)e.stopPropagation(); holding=false; cancelAnimationFrame(raf); ring.style.strokeDashoffset=213.6; };
   ['pointerup','pointercancel','lostpointercapture'].forEach(n=>corner.addEventListener(n,endHold));
   corner.addEventListener('contextmenu',e=>e.preventDefault());
