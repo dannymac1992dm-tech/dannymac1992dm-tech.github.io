@@ -2655,6 +2655,7 @@ const Trace=(()=>{
   const cv=$('trc'), g=cv.getContext('2d');
   let W=0,H=0,run=false,raf=0,last=0,T=0,sp=new Sparkles(),cf=new Confetti();
   // strokes in a 100x140 box
+  function loopPts(cx,cy,rx,ry){ const p=[]; for(let i=0;i<8;i++){ const a=-Math.PI/2+i*Math.PI/4; p.push([Math.round((cx+Math.cos(a)*rx)*10)/10,Math.round((cy+Math.sin(a)*ry)*10)/10]); } p.push(p[0].slice()); return p; }
   const GLYPH={
     '1':{d:false,s:[[[62,18],[40,36],[40,124]]]},
     '2':{d:false,s:[[[22,44],[34,18],[64,18],[78,44],[66,70],[24,122],[80,122]]]},
@@ -2663,14 +2664,14 @@ const Trace=(()=>{
     '5':{d:false,s:[[[74,18],[30,18],[26,60],[50,54],[74,70],[72,104],[46,126],[22,112]]]},
     '6':{d:false,s:[[[70,18],[40,40],[26,80],[32,112],[56,126],[76,106],[68,80],[42,74],[28,90]]]},
     '7':{d:false,s:[[[20,20],[80,20],[44,124]]]},
-    '8':{d:true,s:[[[50,16],[28,32],[34,56],[50,68],[68,56],[72,32],[50,16],[28,86],[30,112],[50,126],[72,112],[72,86],[50,68]]]},
-    '9':{d:false,s:[[[72,60],[56,74],[34,66],[28,42],[46,18],[70,28],[74,60],[66,98],[46,126]]]},
+    '8':{d:true,s:[loopPts(50,35,26,21),loopPts(50,103,30,28)]},
+    '9':{d:false,s:[[[72,60],[56,74],[34,66],[28,42],[46,18],[70,28],[72,60]],[[72,60],[66,98],[46,126]]]},
     'A':{d:false,s:[[[16,124],[50,16],[84,124]],[[30,82],[70,82]]]},
-    'B':{d:false,s:[[[26,124],[26,16],[60,16],[74,34],[60,66],[26,66],[64,66],[80,92],[62,124],[26,124]]]},
+    'B':{d:false,s:[[[26,124],[26,16],[60,16],[74,34],[60,66],[26,66]],[[60,66],[80,92],[62,124],[26,124]]]},
     'C':{d:false,s:[[[78,36],[58,16],[32,24],[20,70],[32,116],[58,126],[78,106]]]},
     'D':{d:false,s:[[[26,16],[26,124],[54,124],[78,98],[78,42],[54,16],[26,16]]]},
-    'E':{d:false,s:[[[76,16],[26,16],[26,70],[64,70],[26,70],[26,124],[78,124]]]},
-    'F':{d:false,s:[[[76,16],[26,16],[26,70],[62,70],[26,70],[26,124]]]},
+    'E':{d:false,s:[[[76,16],[26,16],[26,124],[78,124]],[[26,70],[64,70]]]},
+    'F':{d:false,s:[[[76,16],[26,16],[26,124]],[[26,70],[62,70]]]},
     'H':{d:false,s:[[[24,16],[24,124]],[[76,16],[76,124]],[[24,70],[76,70]]]},
     'I':{d:false,s:[[[30,16],[70,16]],[[50,16],[50,124]],[[30,124],[70,124]]]},
     'L':{d:false,s:[[[28,16],[28,124],[78,124]]]},
@@ -2689,16 +2690,50 @@ const Trace=(()=>{
     const h=land?H*.86:(H-top)*.86, w=h*100/140; const s=Math.min(1,W*.86/w);
     return {cx:W*.5, cy:land?H*.52:top+(H-top)*.5, k:h/140*s}; }
   function layout(){ const b=box(); dots.forEach(d=>{ d.x=b.cx+(d.ux-50)*b.k; d.y=b.cy+(d.uy-70)*b.k; }); }
-  function sample(stroke,spacing){
-    const pts=[]; let acc=0; pts.push(stroke[0].slice());
-    for(let i=1;i<stroke.length;i++){ const [x0,y0]=stroke[i-1],[x1,y1]=stroke[i]; const len=Math.hypot(x1-x0,y1-y0);
-      let t=spacing-acc;
-      while(t<=len){ pts.push([x0+(x1-x0)*t/len,y0+(y1-y0)*t/len]); t+=spacing; }
-      acc=(acc+len)%spacing;
+  /* Dots are placed on every corner plus evenly along long straight runs. Any two dots closer than
+     MIN_U (in the 100x140 box) would hide each other's numbers, so they are resolved here:
+     - an extra sample dot next to another dot is dropped (the line still passes through it);
+     - a stroke's first/last dot that lands on an existing dot (a closed loop, or a stroke that
+       joins another) is NOT given its own dot: the line is drawn to/from the existing dot instead
+       (strokes carry sref = joins an earlier dot at the start, eref = closes back onto one at the end). */
+  let forceCh=null;
+  const MIN_U=16;
+  let fallback=0;
+  function build(gl,spacing){
+    const C=[], strokesC=[];
+    gl.s.forEach((st,si)=>{
+      const pts=[];
+      for(let i=0;i<st.length;i++){
+        pts.push({x:st[i][0],y:st[i][1],v:true});
+        if(i<st.length-1){ const x0=st[i][0],y0=st[i][1],x1=st[i+1][0],y1=st[i+1][1], len=Math.hypot(x1-x0,y1-y0), m=Math.max(1,Math.round(len/spacing));
+          for(let k=1;k<m;k++) pts.push({x:x0+(x1-x0)*k/m,y:y0+(y1-y0)*k/m,v:false}); }
+      }
+      pts.forEach((q,i)=>{ q.si=si; q.first=i===0; q.last=i===pts.length-1; C.push(q); });
+      strokesC.push({sref:null,eref:null});
+    });
+    const cls=q=>(q.first||q.last)?2:q.v?1:0;
+    let alive=C.slice(); fallback=0;
+    for(let guard=0;guard<500;guard++){
+      let A=null,B=null;
+      outer: for(let a=0;a<alive.length;a++)for(let b=a+1;b<alive.length;b++){ if(Math.hypot(alive[a].x-alive[b].x,alive[a].y-alive[b].y)<MIN_U){ A=alive[a]; B=alive[b]; break outer; } }
+      if(!A)break;
+      let rm=B, ref=null;
+      if(cls(B)===0) rm=B;
+      else if(cls(A)===0) rm=A;
+      else if(cls(B)===2) ref=A;
+      else fallback++;
+      alive=alive.filter(q=>q!==rm);
+      const sc=strokesC[rm.si];
+      if(ref){ if(rm.first)sc.sref=ref; else sc.eref=ref; }
+      else if(cls(rm)>0){ strokesC.forEach(z=>{ if(z.sref===rm)z.sref=A; if(z.eref===rm)z.eref=A; }); }
     }
-    const lastP=stroke[stroke.length-1]; if(Math.hypot(pts[pts.length-1][0]-lastP[0],pts[pts.length-1][1]-lastP[1])>spacing*.45) pts.push(lastP.slice()); else pts[pts.length-1]=lastP.slice();
-    return pts;
+    const dotsC=[], ids=new Map();
+    const out=gl.s.map((_,si)=>({ids:[],sref:null,eref:null}));
+    alive.forEach(q=>{ ids.set(q,dotsC.length); out[q.si].ids.push(dotsC.length); dotsC.push({ux:q.x,uy:q.y,x:0,y:0,i:dotsC.length,hit:false,pop:0}); });
+    out.forEach((o,si)=>{ o.sref=strokesC[si].sref?ids.get(strokesC[si].sref):null; o.eref=strokesC[si].eref?ids.get(strokesC[si].eref):null; if(o.sref===undefined)o.sref=null; if(o.eref===undefined)o.eref=null; });
+    return {dots:dotsC,strokes:out.filter(o=>o.ids.length)};
   }
+  const strokePts=st=>[...(st.sref!=null?[st.sref]:[]),...st.ids,...(st.eref!=null?[st.eref]:[])];
   function newRound(){
     const L=Prog.diff('trace');
     let pool;
@@ -2706,12 +2741,9 @@ const Trace=(()=>{
     else if(L<.45) pool=['1','2','3','4','5','7','L','T','O','C','V','I'];
     else if(L<.75) pool=['4','5','6','7','8','9','A','B','C','D','E','F','H','S','U','Z','X'];
     else pool=Object.keys(GLYPH);
-    let c; do{ c=pick(pool); }while(c===lastCh&&pool.length>1); ch=c; lastCh=c;
+    let c; do{ c=pick(pool); }while(c===lastCh&&pool.length>1); if(forceCh)c=forceCh; ch=c; lastCh=c;
     const gl=GLYPH[ch]; const spacing=L<.3?34:L<.7?27:22;
-    dots=[]; strokes=[];
-    gl.s.forEach(st=>{ const pts=sample(st,spacing); const ids=[];
-      pts.forEach(([x,y])=>{ ids.push(dots.length); dots.push({ux:x,uy:y,x:0,y:0,i:dots.length,hit:false,pop:0}); });
-      strokes.push(ids); });
+    const bd=build(gl,spacing); dots=bd.dots; strokes=bd.strokes;
     next=0; segs=[]; tracing=null; state='play'; stT=0; fillA=0; promptT=0; col=pick(COLS); layout();
     Voice.play('v-trace',400); Voice.play(/[0-9]/.test(ch)?NUMWORD(+ch):'let-'+ch,1550,true);
       }
@@ -2723,7 +2755,7 @@ const Trace=(()=>{
     if(next===0){ if(Math.hypot(x-d.x,y-d.y)<R){ d.hit=true; next=1; d.pop=1; G2.safe(()=>Snd.twinkle(0)); Voice.play(NUMWORD(1),50); tracing={x,y,pts:[[d.x,d.y]]}; } return; }
     // after a lift (even right after the very first dot) the child can touch the last dot again, or the first dot of a new stroke
     const prev=dots[next-1];
-    const newStroke=strokes.some(st=>st[0]===next);
+    const newStroke=strokes.some(st=>st.ids[0]===next);
     if(Math.hypot(x-prev.x,y-prev.y)<R || (newStroke&&Math.hypot(x-d.x,y-d.y)<R)){
       tracing={x,y,pts:[[prev.x,prev.y]]};
       if(newStroke&&Math.hypot(x-d.x,y-d.y)<R) move(x,y);
@@ -2737,13 +2769,16 @@ const Trace=(()=>{
   function reach(x,y){
     const d=dots[next]; if(!d)return;
     if(Math.hypot(x-d.x,y-d.y)<dotR()*2.0){
-      d.hit=true; d.pop=1; segs.push([next-1,next]);
+      d.hit=true; d.pop=1;
+      const st=strokes.find(q=>q.ids.includes(next)), k=st.ids.indexOf(next);
+      if(k>0) segs.push([next-1,next]); else if(st.sref!=null) segs.push([st.sref,next]);
+      if(k===st.ids.length-1&&st.eref!=null) segs.push([next,st.eref]);
       G2.safe(()=>Snd.twinkle(next)); Voice.play(NUMWORD(Math.min(20,next+1)),40);
       sp.burst(d.x,d.y,SPARK_COLS,8,dotR()*3,dotR()*.3);
       next++; tracing.pts=[[d.x,d.y]];
       // if next dot starts a new stroke, lift
       if(next>=dots.length){ tracing=null; finish(); return; }
-      const sameStroke=strokes.some(s=>s.includes(next-1)&&s.includes(next));
+      const sameStroke=strokes.some(s=>s.ids.includes(next-1)&&s.ids.includes(next));
       if(!sameStroke){ tracing=null; }
     }
   }
@@ -2762,8 +2797,8 @@ const Trace=(()=>{
     g.fillStyle='rgba(255,255,255,.8)'; g.strokeStyle='rgba(138,106,92,.2)'; g.lineWidth=3; G2.rrect(g,b.cx-b.k*62,b.cy-b.k*80,b.k*124,b.k*160,b.k*8); g.fill(); g.stroke();
     // guide lines (faint)
     g.strokeStyle='rgba(138,106,92,.13)'; g.lineWidth=Math.max(6,b.k*10); g.lineCap='round'; g.lineJoin='round';
-    strokes.forEach(s=>{ g.beginPath(); s.forEach((id,i)=>{ const d=dots[id]; i?g.lineTo(d.x,d.y):g.moveTo(d.x,d.y); }); g.stroke(); });
-    if(state==='done'){ g.globalAlpha=fillA*.35; g.fillStyle=col; strokes.forEach(s=>{ g.beginPath(); s.forEach((id,i)=>{ const d=dots[id]; i?g.lineTo(d.x,d.y):g.moveTo(d.x,d.y); }); g.stroke(); }); g.globalAlpha=1; }
+    strokes.forEach(s=>{ g.beginPath(); strokePts(s).forEach((id,i)=>{ const d=dots[id]; i?g.lineTo(d.x,d.y):g.moveTo(d.x,d.y); }); g.stroke(); });
+    if(state==='done'){ g.globalAlpha=fillA*.35; g.fillStyle=col; strokes.forEach(s=>{ g.beginPath(); strokePts(s).forEach((id,i)=>{ const d=dots[id]; i?g.lineTo(d.x,d.y):g.moveTo(d.x,d.y); }); g.stroke(); }); g.globalAlpha=1; }
     // traced segments
     g.strokeStyle=col; g.lineWidth=Math.max(7,b.k*7);
     segs.forEach(([a,c])=>{ g.beginPath(); g.moveTo(dots[a].x,dots[a].y); g.lineTo(dots[c].x,dots[c].y); g.stroke(); });
@@ -2788,7 +2823,7 @@ const Trace=(()=>{
   window.addEventListener('resize',()=>{ if(run)resize(); });
   function start(){ ({W,H}=G2.fit(cv,g)); newRound(); sp=new Sparkles(); cf=new Confetti(); run=true; last=performance.now(); cancelAnimationFrame(raf); raf=requestAnimationFrame(frame); }
   function stop(){ run=false; cancelAnimationFrame(raf); tracing=null; }
-  return {start,stop,_state:()=>({state,ch,next,dots:dots.map(d=>[Math.round(d.x),Math.round(d.y),d.hit])})};
+  return {start,stop,GLYPH_KEYS:()=>Object.keys(GLYPH),_force:c=>{ forceCh=c; newRound(); },_build:(c,sp)=>{ const b=build(GLYPH[c],sp); return {fallback,dots:b.dots.map(d=>[d.ux,d.uy]),strokes:b.strokes}; },_dotR:()=>dotR(),_box:()=>box(),_state:()=>({state,ch,next,nsegs:segs.length,R:dotR(),dots:dots.map(d=>[Math.round(d.x),Math.round(d.y),d.hit]),dotsF:dots.map(d=>[d.x,d.y]),strokes:strokes.map(q=>({ids:q.ids.slice(),sref:q.sref,eref:q.eref}))})};
 })();
 
 const App=(()=>{
