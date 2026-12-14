@@ -59,7 +59,7 @@ svg{display:block}
     padding-right:calc(max(10px,env(safe-area-inset-right)) + var(--cs) + 1.5vmin)}
   #home .bigbtn{grid-column:span 1}
 }
-#paint canvas,#band canvas,#sort canvas,#wash canvas,#feed canvas,#piano canvas,#stack canvas,#night canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#paint canvas,#band canvas,#sort canvas,#wash canvas,#feed canvas,#piano canvas,#stack canvas,#night canvas,#puzzle canvas,#mix canvas,#snack canvas,#count canvas,#trace canvas,#stickers canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 @keyframes bob{0%,100%{transform:translateY(0) rotate(-.4deg)}50%{transform:translateY(-1.2vmin) rotate(.4deg)}}
 #homefloat{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 #home>#homefloat{grid-area:1/1/-1/-1}
@@ -394,7 +394,7 @@ const Snd=(()=>{
 const Voice=(()=>{
   // Clips are decoded into the game's Web Audio context, which mobile browsers
   // allow to keep playing (also after a delay) once any tap has unlocked it.
-  const bufs={}, loads={}; let current=null, pending=null, curKey=null;
+  const bufs={}, loads={}; let current=null, pending=null, curKey=null, queued=[];
   const file=k=>'audio/'+k+'.mp3';
   function ac(){ try{Snd.resume();}catch(e){} return Snd.ctx; }
   function load(k){
@@ -407,7 +407,8 @@ const Voice=(()=>{
   }
   let toLoad=[];
   function preload(keys){ toLoad=keys.slice(); if(Snd.ctx)keys.forEach(k=>load(k).catch(()=>{})); }
-  function stop(){ clearTimeout(pending); pending=null; if(current){ try{current.stop();}catch(e){} current=null; curKey=null; } }
+  function clearQ(){ queued.forEach(clearTimeout); queued=[]; }
+  function stop(){ clearTimeout(pending); pending=null; clearQ(); if(current){ try{current.stop();}catch(e){} current=null; curKey=null; } }
   function startBuf(k,b){
     const c=Snd.ctx; if(!c||Snd.muted)return;
     if(current){ try{current.stop();}catch(e){} }
@@ -415,12 +416,13 @@ const Voice=(()=>{
     s.connect(g); g.connect(Snd.out||c.destination); s.onended=()=>{ if(current===s){current=null;curKey=null;} };
     s.start(); current=s; curKey=k;
   }
-  function play(k,delay){
+  // play(key,delay) replaces anything waiting. play(key,delay,true) is queued as the next line of the same phrase and does not cancel the earlier clip.
+  function play(k,delay,keep){
     if(!k||Snd.muted)return;
-    clearTimeout(pending); ac();
+    if(!keep){ clearTimeout(pending); clearQ(); } ac();
     const go=()=>{ pending=null; if(Snd.muted)return; ac();
       if(bufs[k])startBuf(k,bufs[k]); else load(k).then(b=>startBuf(k,b)).catch(()=>{}); };
-    if(delay)pending=setTimeout(go,delay); else go();
+    if(delay){ if(keep)queued.push(setTimeout(go,delay)); else pending=setTimeout(go,delay); } else go();
   }
   function unlock(){ ac(); if(Snd.ctx)toLoad.forEach(k=>load(k).catch(()=>{})); }
   ['pointerup','touchend','click','keydown'].forEach(ev=>document.addEventListener(ev,unlock,{capture:true,passive:true}));
@@ -658,7 +660,7 @@ const Bubble=(()=>{
     if(b.sur) drawSurprise(g,b.sur,b.x,b.y+b.r*.5,b.r*.3,a*.38,0);
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts;
     update(dt); updatePrizes(dt); drawBg(); for(const b of bubbles)drawBubble(b); drawPrizes(); sp.draw(g);
     requestAnimationFrame(frame);
   }
@@ -1070,7 +1072,7 @@ const Farm=(()=>{
     }
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts;
     update(dt); fg.clearRect(0,0,W,H); sp.draw(fg); drawConfetti(dt);
     rafId=requestAnimationFrame(frame);
   }
@@ -1150,7 +1152,7 @@ const Paint=(()=>{
     g.restore();
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts;
     g.setTransform(1,0,0,1,0,0); G2.bg(g,cv.width,cv.height,'#fffdf8','#fff7fb','#fdf3ff');
     g.drawImage(layer,0,0);
     g.setTransform(dpr,0,0,dpr,0,0);
@@ -1230,7 +1232,7 @@ const Band=(()=>{
     g.restore();
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt;
     G2.bg(g,W,H,'#fff4d6','#fff0f5','#eaf6ff');
     for(const t of tiles){
       t.bv+=(-t.bounce*120-t.bv*9)*dt; t.bounce+=t.bv*dt; t.glow=Math.max(0,t.glow-dt*1.8);
@@ -1332,7 +1334,7 @@ const Sort=(()=>{
     G2.safe(()=>Snd.peekaboo());
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; roundT+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; roundT+=dt;
     G2.bg(g,W,H,'#e9e2ff','#fdf1f8','#fff3e0');
     // board behind holes
     for(const h of holes){
@@ -1500,7 +1502,7 @@ const Wash=(()=>{
     g.fillStyle='#d9f1fa'; g.beginPath(); g.arc(0,-s*.12,s*.36,Math.PI,0); g.closePath(); g.fill(); g.stroke();
     g.fillStyle='rgba(170,220,245,.95)'; [[-.22,.22],[0,.34],[.22,.22],[-.11,.45],[.11,.45]].forEach(([a,b])=>{g.beginPath(); g.arc(a*s,b*s,s*.07,0,6.3); g.fill();}); g.restore(); }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; phaseT+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; phaseT+=dt;
     if(phase==='in'){ const u=clamp(phaseT/1.3,0,1); off=-(W*.5+car.w)*(1-u)*(1-u); spin+=dt*9*(1-u); if(u>=1){phase='play';off=0;} }
     else if(phase==='shine'){ if(phaseT>3.4){ phase='out'; phaseT=0; } }
     else if(phase==='out'){ const u=clamp(phaseT/1.1,0,1); off=(W*.5+car.w)*u*u; spin+=dt*10; if(u>=1){ ci=(ci+1)%COLS.length; newCar(); phase='in'; phaseT=0; G2.safe(()=>Snd.honk()); } }
@@ -1592,7 +1594,7 @@ const Feed=(()=>{
   function drawFood(f,k){ const img=fimg(f.f); if(!img.complete||!img.naturalWidth)return; const s=f.s*k*(f.pop<1?f.pop:1);
     g.save(); g.shadowColor='rgba(120,90,120,.25)'; g.shadowBlur=f.drag?22:8; g.shadowOffsetY=f.drag?8:4; g.drawImage(img,f.x-s/2,f.y-s/2,s,s); g.restore(); }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; roundT+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; roundT+=dt;
     G2.bg(g,W,H,'#fff4dc','#fdf3ee','#eaf5e1');
     // grass + table for the food
     g.fillStyle='#dcefc8'; g.beginPath(); g.moveTo(0,H*.6); g.quadraticCurveTo(W*.5,H*.56,W,H*.6); g.lineTo(W,H); g.lineTo(0,H); g.closePath(); g.fill();
@@ -1666,7 +1668,7 @@ const Piano=(()=>{
     g.beginPath(); g.ellipse(0,0,n.s*.55,n.s*.4,-.4,0,6.3); g.fill(); g.stroke(); g.beginPath(); g.moveTo(n.s*.45,-n.s*.2); g.lineTo(n.s*.45,-n.s*1.6); g.stroke();
     if(n.k){ g.beginPath(); g.moveTo(n.s*.45,-n.s*1.6); g.quadraticCurveTo(n.s*1.1,-n.s*1.3,n.s*.8,-n.s*.7); g.stroke(); } g.restore(); }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt;
     G2.bg(g,W,H,'#fff6ea','#fdf0f6','#f1ecff');
     const held=new Set(ptrs.values());
     for(const k of keys){
@@ -1739,7 +1741,7 @@ const Stack=(()=>{
     target=[]; for(let i=0;i<n;i++) target.push({c:pick(cols),p:usePat?pick(PATS):PATS[0]});
     // tray: all needed blocks plus one decoy at higher levels
     let tb=target.map(t=>({c:t.c,p:t.p}));
-    if(L>=.35){ let d; do{ d={c:pick(cols),p:usePat?pick(PATS):PATS[0]}; }while(target.some(t=>same(t,d))&&cols.length>1); tb.push(d); }
+    if(L>=.35){ let d=null; for(let tries=0;tries<40&&!d;tries++){ const c={c:pick(cols),p:usePat?pick(PATS):PATS[0]}; if(!target.some(t=>same(t,c)))d=c; } if(d)tb.push(d); }   // bounded: if the picture already uses every colour there is no decoy (the old do/while spun forever and froze the page)
     tb=shuffle(tb).slice(0,4);
     // make sure the first needed block is in the tray
     if(!tb.some(b=>same(b,target[0]))) tb[0]={c:target[0].c,p:target[0].p};
@@ -1751,7 +1753,7 @@ const Stack=(()=>{
     const need=target[tower.length];
     const others=tray.filter((_,k)=>k!==i);
     let nb;
-    if(need&&!others.some(b=>same(b,need))&&Math.random()<.8) nb={c:need.c,p:need.p};
+    if(need&&!others.some(b=>same(b,need))) nb={c:need.c,p:need.p};   // always keep the next needed block in the tray, or the tower can never be finished
     else nb={c:pick(COLS.slice(0,Math.min(COLS.length,3+Math.floor(Prog.diff('stack')*3.2)))),p:usePat?pick(PATS):PATS[0]};
     tray[i]={c:nb.c,p:nb.p,pop:0,x:tray[i].hx,y:tray[i].hy,hx:tray[i].hx,hy:tray[i].hy,drag:null,ret:0};
   }
@@ -1781,7 +1783,7 @@ const Stack=(()=>{
     } else { b.ret=1; hint=2.2; G2.safe(()=>Snd.tap()); }
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; stT+=dt; hint=Math.max(0,hint-dt);
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; stT+=dt; hint=Math.max(0,hint-dt);
     if(state==='done'&&stT>3.4) newRound();
     G2.bg(g,W,H,'#fff1e6','#fdf2f7','#eef6e8');
     // picture card
@@ -1880,7 +1882,7 @@ const Night=(()=>{
     g.globalAlpha=a; g.save(); g.shadowColor='#fff6c0'; g.shadowBlur=r*.9; g.fillStyle='#fff2a6'; G2.star(g,x,y,r,Math.sin(T+p.tw)*.15); g.fill(); g.restore();
     g.fillStyle='rgba(255,255,255,.8)'; g.beginPath(); g.arc(x-r*.12,y-r*.12,r*.14,0,6.3); g.fill(); g.globalAlpha=1; }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; stT+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; stT+=dt;
     if(state==='full'&&stT>lullT+1.5){ state='fade'; stT=0; }
     for(const f of flyers){ f.t+=dt/f.dur; const u=Math.min(1,f.t), j=J(); f.x=f.x0+(j.x-f.x0)*u; f.y=f.y0+(j.y-j.h*.5-f.y0)*u-Math.sin(u*Math.PI)*H*.12;
       if(f.t>=1&&!f.done){ f.done=true; jar.n++; jar.pop=1; G2.safe(()=>Snd.note(72+jar.n));
@@ -2063,7 +2065,7 @@ const Prog=(()=>{
     startFx(sticker);
     G2.safe(()=>{ Snd.chime(); setTimeout(()=>Snd.giggle(),350); });
     Voice.play(pick(PRAISE),250);
-    if(sticker!=null&&sticker>=0) Voice.play('v-sticker',1900);
+    if(sticker!=null&&sticker>=0) Voice.play('v-sticker',1900,true);
   }
   function startFx(sticker){
     fx.hidden=false; fxRun=true; fxT=0; fxLast=performance.now();
@@ -2074,7 +2076,7 @@ const Prog=(()=>{
   }
   function stopFx(){ fxRun=false; fx.hidden=true; cancelAnimationFrame(fx._raf); }
   function fxFrame(ts){
-    if(!fxRun)return; const dt=Math.min(.05,(ts-fxLast)/1000||0); fxLast=ts; fxT+=dt;
+    if(!fxRun)return; const dt=Math.max(0,Math.min(.05,(ts-fxLast)/1000||0)); fxLast=ts; fxT+=dt;
     const dpr=Math.min(devicePixelRatio||1,2), W=innerWidth, H=innerHeight;
     if(fx.width!==Math.round(W*dpr)||fx.height!==Math.round(H*dpr)){ fx.width=Math.round(W*dpr); fx.height=Math.round(H*dpr); }
     fg.setTransform(dpr,0,0,dpr,0,0); fg.clearRect(0,0,W,H);
@@ -2168,7 +2170,7 @@ const StickerBook=(()=>{
     const top=Math.max(cornerRect().bottom+8,H*.1), bot=H*.9, gw=W*.92/cols, gh=(bot-top)/rows;
     return [W*.04+gw*(c+.5), top+gh*(r+.5), Math.min(gw,gh)*.36]; }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt;
     G2.bg(g,W,H,'#fff6dc','#fff0f5','#ffe9f1');
     const got=Prog.stickers();
     slide+=((drag?drag.dx:0)-slide)*(drag?1:Math.min(1,dt*10));
@@ -2300,8 +2302,8 @@ const Puzzle=(()=>{
   function pieceAt(x,y){ for(let i=pieces.length-1;i>=0;i--){const p=pieces[i]; if(!p.placed&&Math.hypot(x-p.x,y-p.y)<Math.max(p.r*1.4,34))return p;} return null; }
   function drop(p){
     p.drag=null;
-    let best=null,bd=1e9; for(const s of slots){ if(s.filled)continue; const d=Math.hypot(s.x-p.x,s.y-p.y); if(d<bd){bd=d;best=s;} }
-    if(best&&best.k===p.k&&bd<Math.max(best.r*1.2,40)){
+    let best=null,bd=1e9; for(const s of slots){ if(s.filled||s.k!==p.k)continue; const d=Math.hypot(s.x-p.x,s.y-p.y); if(d<bd){bd=d;best=s;} }
+    if(best&&bd<Math.max(best.r*1.2,40)){
       p.placed=true; best.filled=true; p.slot2=best; p.x=best.x; p.y=best.y; p.pop=1; best.pop=1;
       sp.burst(best.x,best.y,SPARK_COLS,20,best.r*3,best.r*.2); G2.safe(()=>Snd.chime()); buzz(10);
       if(SHAPE_VOICE[p.k]&&Math.random()<.5)Voice.play(SHAPE_VOICE[p.k],150);
@@ -2309,7 +2311,7 @@ const Puzzle=(()=>{
     } else { p.ret=1; G2.safe(()=>Snd.tap()); }
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; stT+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; stT+=dt;
     G2.bg(g,W,H,'#e3f4ff','#f7f0ff','#fff4e6');
     const b=board();
     g.fillStyle='rgba(255,255,255,.7)'; g.strokeStyle='rgba(138,106,92,.25)'; g.lineWidth=3; G2.rrect(g,b.x-b.s*.56,b.y-b.s*.56,b.s*1.12,b.s*1.12,b.s*.08); g.fill(); g.stroke();
@@ -2385,9 +2387,9 @@ const Mix=(()=>{
     const pal=palette(); blobs=pal.map(c=>({c,x:0,y:0,hx:0,hy:0,r:50,drag:null,ret:0}));
     let t; do{ t=pick(targets()); }while(t===lastTarget && targets().length>1); target=t; lastTarget=t;
     pic=pick(PICS); bowl.in=[]; fill=0; fillCol=null; state='play'; stT=0; ptrs.clear(); promptT=0; layout();
-    Voice.play('v-mix',400); if(VOICE[target])Voice.play(VOICE[target],1500);
+    Voice.play('v-mix',400); if(VOICE[target])Voice.play(VOICE[target],1500,true);
   }
-  function prompt(){ Voice.play('v-mix',100); if(VOICE[target])Voice.play(VOICE[target],1100); }
+  function prompt(){ Voice.play('v-mix',100); if(VOICE[target])Voice.play(VOICE[target],1200,true); }
   function blobAt(x,y){ for(let i=blobs.length-1;i>=0;i--){const b=blobs[i]; if(Math.hypot(x-b.x,y-b.y)<Math.max(b.r*1.4,36))return b;} return null; }
   function drop(b){
     b.drag=null;
@@ -2420,7 +2422,7 @@ const Mix=(()=>{
     g.restore();
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; stT+=dt; swirl=Math.max(0,swirl-dt*1.5); promptT+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; stT+=dt; swirl=Math.max(0,swirl-dt*1.5); promptT+=dt;
     if(state==='play'&&promptT>9){ promptT=0; prompt(); }
     if(state==='filling'){ fill=Math.min(1,fill+dt*.7); if(fill>=1&&stT>1.8){ state='done'; stT=0; cf.burst(W,H,90); Prog.roundDone('mix'); if(VOICE[target])Voice.play(VOICE[target],300); } }
     if(state==='wrong'&&stT>1.2){ bowl.in=[]; state='play'; promptT=0; prompt(); }
@@ -2498,7 +2500,7 @@ const Snack=(()=>{
     } else { A.s=Math.min(H*.6,W*.36); A.x=W*.3; A.y=H*.52;
       const fs=Math.min(H/n*.6,W*.12,120); foods.forEach((f,i)=>{ f.hx=W*.78; f.hy=cr.bottom+8+(H-cr.bottom-16)*(i+.5)/n; f.s=fs; if(!f.drag&&!f.ret){f.x=f.hx;f.y=f.hy;} }); }
   }
-  function ask(){ askT=0; Voice.play('v-feed',150); Voice.play(FV[want],950); }
+  function ask(){ askT=0; Voice.play('v-feed',150); Voice.play(FV[want],950,true); }
   function newTray(){
     const L=Prog.diff('snack');
     const n=Math.min(5,2+Math.floor(L*3.2)+ (Math.random()<.3?1:0));
@@ -2530,7 +2532,7 @@ const Snack=(()=>{
     f.ret=1;
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; stT+=dt; askT+=dt; hop=Math.max(0,hop-dt*2);
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; stT+=dt; askT+=dt; hop=Math.max(0,hop-dt*2);
     if(state==='play'&&askT>10) ask();
     if(state==='done'&&stT>3.2) newAnimal();
     G2.bg(g,W,H,'#e9f8e0','#fff7e6','#ffeede');
@@ -2599,7 +2601,7 @@ const Count=(()=>{
     if(popped>=target){ state='done'; stT=0; cf.burst(W,H,90); setTimeout(()=>{ if(run)Prog.roundDone('count'); },900); }
   }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; stT+=dt; promptT+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; stT+=dt; promptT+=dt;
     if(state==='play'&&promptT>9){ promptT=0; Voice.play('v-pop'+target); }
     if(state==='done'&&stT>3.6) newRound();
     G2.bg(g,W,H,'#d8f0ff','#eef6ff','#fff3fa');
@@ -2711,25 +2713,28 @@ const Trace=(()=>{
       pts.forEach(([x,y])=>{ ids.push(dots.length); dots.push({ux:x,uy:y,x:0,y:0,i:dots.length,hit:false,pop:0}); });
       strokes.push(ids); });
     next=0; segs=[]; tracing=null; state='play'; stT=0; fillA=0; promptT=0; col=pick(COLS); layout();
-    Voice.play('v-trace',400); Voice.play(/[0-9]/.test(ch)?NUMWORD(+ch):'let-'+ch,1400);
+    Voice.play('v-trace',400); Voice.play(/[0-9]/.test(ch)?NUMWORD(+ch):'let-'+ch,1550,true);
       }
   const dotR=()=>Math.max(16,Math.min(W,H)*.028);
   function down(x,y){
     if(state!=='play')return;
     const d=dots[next]; if(!d)return;
     const R=dotR()*2.2;
-    if(next===0||segs.length){
-      if(next===0){ if(Math.hypot(x-d.x,y-d.y)<R){ d.hit=true; next=1; d.pop=1; G2.safe(()=>Snd.twinkle(0)); Voice.play(NUMWORD(1),50); tracing={x,y,pts:[[d.x,d.y]]}; } return; }
-      const prev=dots[next-1];
-      const newStroke=strokes.some(st=>st[0]===next);
-      if(Math.hypot(x-prev.x,y-prev.y)<R || (newStroke&&Math.hypot(x-d.x,y-d.y)<R)){
-        tracing={x,y,pts:[[prev.x,prev.y]]};
-        if(newStroke&&Math.hypot(x-d.x,y-d.y)<R) move(x,y);
-      }
+    if(next===0){ if(Math.hypot(x-d.x,y-d.y)<R){ d.hit=true; next=1; d.pop=1; G2.safe(()=>Snd.twinkle(0)); Voice.play(NUMWORD(1),50); tracing={x,y,pts:[[d.x,d.y]]}; } return; }
+    // after a lift (even right after the very first dot) the child can touch the last dot again, or the first dot of a new stroke
+    const prev=dots[next-1];
+    const newStroke=strokes.some(st=>st[0]===next);
+    if(Math.hypot(x-prev.x,y-prev.y)<R || (newStroke&&Math.hypot(x-d.x,y-d.y)<R)){
+      tracing={x,y,pts:[[prev.x,prev.y]]};
+      if(newStroke&&Math.hypot(x-d.x,y-d.y)<R) move(x,y);
     }
   }
   function move(x,y){
-    if(!tracing||state!=='play')return; tracing.x=x; tracing.y=y; tracing.pts.push([x,y]);
+    if(!tracing||state!=='play')return; const px=tracing.x,py=tracing.y; tracing.x=x; tracing.y=y; tracing.pts.push([x,y]);
+    const steps=Math.max(1,Math.ceil(Math.hypot(x-px,y-py)/(dotR()*.8)));
+    for(let k=1;k<=steps&&tracing&&state==='play';k++) reach(px+(x-px)*k/steps,py+(y-py)*k/steps);
+  }
+  function reach(x,y){
     const d=dots[next]; if(!d)return;
     if(Math.hypot(x-d.x,y-d.y)<dotR()*2.0){
       d.hit=true; d.pop=1; segs.push([next-1,next]);
@@ -2747,7 +2752,7 @@ const Trace=(()=>{
     Voice.play(/[0-9]/.test(ch)?NUMWORD(+ch):'let-'+ch,500);
     setTimeout(()=>{ if(run)Prog.roundDone('trace'); },1100); }
   function frame(ts){
-    if(!run)return; const dt=Math.min(.05,(ts-last)/1000||0); last=ts; T+=dt; stT+=dt; promptT+=dt;
+    if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; stT+=dt; promptT+=dt;
     if(state==='play'&&promptT>12){ promptT=0; Voice.play('v-trace'); }
     if(state==='done') fillA=Math.min(1,fillA+dt*1.2);
     if(state==='done'&&stT>3.8) newRound();
@@ -2778,7 +2783,7 @@ const Trace=(()=>{
   }
   let pid=null;
   cv.addEventListener('pointerdown',e=>{ if(!run)return; e.preventDefault(); G2.safe(()=>Snd.resume()); const [x,y]=G2.local(cv,e); pid=e.pointerId; try{cv.setPointerCapture(pid)}catch(_){} down(x,y); });
-  cv.addEventListener('pointermove',e=>{ if(e.pointerId!==pid)return; const [x,y]=G2.local(cv,e); move(x,y); });
+  cv.addEventListener('pointermove',e=>{ if(e.pointerId!==pid)return; const [x,y]=G2.local(cv,e); if(tracing)move(x,y); else down(x,y); });   // finger slid onto the next stroke's first dot without lifting: pick it up
   ['pointerup','pointercancel','lostpointercapture'].forEach(n=>cv.addEventListener(n,e=>{ if(e.pointerId===pid){ pid=null; up(); } }));
   window.addEventListener('resize',()=>{ if(run)resize(); });
   function start(){ ({W,H}=G2.fit(cv,g)); newRound(); sp=new Sparkles(); cf=new Confetti(); run=true; last=performance.now(); cancelAnimationFrame(raf); raf=requestAnimationFrame(frame); }
