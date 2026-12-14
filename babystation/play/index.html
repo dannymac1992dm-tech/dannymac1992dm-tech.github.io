@@ -792,6 +792,12 @@ const Art={
       <path d="M-8 -2 H17 V6 H-8Z" fill="#f59a8c"/></g>`; },
   tractorCab(){ return `<g stroke="${OUT}" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round">
       <path d="M-8 -4 H17 V6 H-8Z" fill="#f59a8c"/></g>`; },
+  tree(){ return '<g stroke="'+OUT+'" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"><rect x="-5" y="6" width="10" height="16" rx="2" fill="#d9b48f"/>'
+      +'<circle cx="-13" cy="0" r="13" fill="#a9dfb1"/><circle cx="13" cy="0" r="13" fill="#a9dfb1"/><circle cx="0" cy="-6" r="15" fill="#b8e8bd"/><circle cx="0" cy="4" r="12" fill="#b8e8bd"/>'
+      +'<g stroke="none"><circle cx="-10" cy="-4" r="2.6" fill="#ff8f8f"/><circle cx="8" cy="-10" r="2.6" fill="#ff8f8f"/><circle cx="14" cy="4" r="2.6" fill="#ff8f8f"/><circle cx="-16" cy="8" r="2.6" fill="#ff8f8f"/><circle cx="1" cy="8" r="2.6" fill="#ff8f8f"/></g></g>'; },
+  doghouse(){ return '<g stroke="'+OUT+'" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"><path d="M-19 -4 H19 V22 H-19Z" fill="#ffd27a"/>'
+      +'<path d="M-25 -3 L0 -21 L25 -3 L20 0 L0 -14 L-20 0Z" fill="#ff8f70"/><path d="M-19 -4 L0 -17 L19 -4Z" fill="#ffd27a" stroke="none"/>'
+      +'<path d="M-8 22 V7 A8 8 0 0 1 8 7 V22Z" fill="#7f5a4f"/><circle cx="0" cy="-9" r="3" fill="#fff4e0"/></g>'; },
   fence(){ return `<g stroke="${OUT}" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round">
       <rect x="-30" y="-3" width="60" height="5" rx="1.5" fill="#fff3df"/><rect x="-30" y="10" width="60" height="5" rx="1.5" fill="#fff3df"/>
       ${[-26,-13,0,13,26].map(x=>`<path d="M${x-4.5} 22 V-8 L${x} -13 L${x+4.5} -8 V22Z" fill="#fffaf0"/>`).join('')}</g>`; },
@@ -806,12 +812,161 @@ const Farm=(()=>{
   class Spring{constructor(x,k,d){this.x=x;this.v=0;this.t=x;this.k=k||140;this.d=d||13} step(dt){const a=(this.t-this.x)*this.k-this.v*this.d;this.v+=a*dt;this.x+=this.v*dt}}
   let W=0,H=0,vbW=100,vbH=100,sc=1,spots=[],run=false,last=0,T=0,sp=new Sparkles(),dpr=1;
   let row=false, round='play',roundT=0,hintT=0,lastPeek=-9,lastSound=0,bgLayer,textEl,clouds=[],rafId=0;
-  const SPOT_TYPES=['barn','hay','bush','pond','tractor','fence'], N_SPOTS=6;
+  const SPOT_TYPES=['barn','hay','bush','pond','tractor','fence','tree','doghouse'], N_SPOTS=6;   // each round shows 6 of these 8
+  let forceTypes=null;
   // sound must never be able to break the game (audio blocked / unsupported on some phones)
   function snd(fn){ try{ fn(); }catch(e){} }
   function el(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
 
   function shuffle(a){ a=a.slice(); for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+
+
+  /* ---------- layered tap chains ----------
+     Every hiding spot is a little story at least 4 taps deep:
+       tap the cover (1) -> tap what comes out (2) -> tap what that makes (3) -> tap what that makes (4 = finale)
+     plus side branches. A node says what happens when its actor is tapped: a voice clip (existing clips only),
+     existing sounds, what the tapped thing does (self), what appears (spawn) and what goes away (remove).
+     A tapped-out actor keeps reacting (hop + giggle) so there are no dead ends. */
+  const SH={
+    heart:()=>'<path d="M0 9 C-16 -2 -11 -15 0 -7 C11 -15 16 -2 0 9Z" fill="#ff8fb1" stroke="'+OUT+'" stroke-width="1.1" stroke-linejoin="round"/><ellipse cx="-5" cy="-5" rx="2.2" ry="1.4" fill="#fff" opacity=".6" transform="rotate(-30 -5 -5)"/>',
+    star:()=>'<path d="M0 -11 L3.2 -3.6 L11 -3 L5 2.2 L6.9 10 L0 5.8 L-6.9 10 L-5 2.2 L-11 -3 L-3.2 -3.6Z" fill="#ffe066" stroke="'+OUT+'" stroke-width="1.1" stroke-linejoin="round"/>',
+    egg:()=>'<path d="M0 -11 C8 -11 10 0 10 3 C10 9 5 12 0 12 C-5 12 -10 9 -10 3 C-10 0 -8 -11 0 -11Z" fill="#fff8f0" stroke="'+OUT+'" stroke-width="1.1"/><circle cx="-3" cy="2" r="1.6" fill="#ffd8b2"/><circle cx="3.5" cy="-3" r="1.4" fill="#ffd8b2"/><circle cx="2" cy="6" r="1.3" fill="#ffd8b2"/>',
+    bubble:()=>'<circle r="10" fill="#bfe3ff" fill-opacity=".55" stroke="#fff" stroke-width="1.4"/><circle r="10" fill="none" stroke="#84c4fb" stroke-width=".8"/><ellipse cx="-3.5" cy="-4" rx="2.6" ry="1.5" fill="#fff" transform="rotate(-35 -3.5 -4)"/>'
+  };
+  const artOf=k=>k==='monkey'?MONKEY_ART():Art.animals[k]();
+  function artFor(a){ const t=a.charAt(0), k=a.slice(2);
+    if(t==='a')return '<g transform="scale(.78)">'+artOf(k)+'</g>';
+    if(t==='f')return '<g transform="scale(.9)">'+FOOD_ART[k]+'</g>';
+    return SH[k](); }
+  // three little hearts that float away from the tapped thing
+  const HS=(dy)=>[0,1,2].map(i=>({id:'ht'+i,art:'s:heart',rel:1,x:(i-1)*10,y:dy,s:.55,ghost:1,drift:-22-i*5}));
+  const popNode=extra=>Object.assign({sfx:['pop'],remove:['self'],fx:'stars'},extra||{});
+  const FED=key=>({say:key,sfx:['animal:'+key,'munch'],self:{hop:1},spawn:HS(-14),finale:1});
+  const CHAINS={
+    // barn: cow (side: heart -> stars) / hen -> egg -> chick -> hearts
+    barn(){ const CHICK={say:'chicken',sfx:['animal:chicken','giggle'],self:{hop:1.2,to:[-8,-10]},spawn:HS(-14),finale:1};
+      const HEN={say:'chicken',sfx:['animal:chicken'],self:{to:[-23,-26],s:.85,hop:1},
+        spawn:[{id:'egg',art:'s:egg',x:-23,y:-4,from:[-23,-24],main:1,next:{sfx:['pop'],remove:['egg'],
+          spawn:[{id:'chick',art:'a:chicken',x:-23,y:-6,s:.5,from:[-23,-6],main:1,next:CHICK}]}}]};
+      return {main:'cow',
+        mainNode:{say:'cow',sfx:['animal:cow'],self:{hop:1},spawn:[{id:'cheart',art:'s:heart',x:22,y:-26,from:[10,-8],next:popNode()}]},
+        l1:[{id:'hen',art:'a:chicken',x:0,y:-38,s:.62,from:[0,-26],main:1,next:HEN}]}; },
+    // hay: bunny -> carrot -> two baby bunnies -> hearts
+    hay(){ const BABY={sfx:['animal:bunny','giggle'],self:{hop:1.2},spawn:HS(-12),finale:1};
+      return {main:'bunny',l1:[],
+        mainNode:{say:'bunny',sfx:['animal:bunny'],self:{to:[-15,-30],hop:1},spawn:[{id:'carrot',art:'f:carrot',x:17,y:-16,from:[17,-44],main:1,
+          next:{say:'v-carrot',sfx:['munch'],remove:['carrot'],pose:{main:{hop:1}},spawn:[
+            {id:'baby1',art:'a:bunny',x:2,y:-10,s:.5,from:[2,-2],main:1,next:BABY},
+            {id:'baby2',art:'a:bunny',x:26,y:-12,s:.5,from:[26,-2],main:1,next:BABY}]}}]}}; },
+    // bush: cat -> fish -> heart -> pops into stars
+    bush(){ return {main:'cat',l1:[],
+      mainNode:{say:'cat',sfx:['animal:cat'],self:{hop:1},spawn:[{id:'fish',art:'f:fish',x:-20,y:-12,from:[-20,-44],main:1,
+        next:{say:'v-fish',sfx:['munch'],remove:['fish'],pose:{main:{hop:1.3}},spawn:[{id:'heart',art:'s:heart',x:0,y:-38,s:1.2,from:[0,-20],main:1,
+          next:popNode({sfx:['pop','twinkle'],finale:1})}]}}]}}; },
+    // pond: duck dives -> two fish jump out -> each fish blows 3 bubbles -> pop them
+    pond(){ const FISH=x=>{ const xs=x<0?[x-9,x+5,x+18]:[x+9,x-5,x-18], ys=[-34,-40,-32];
+        return {say:'v-fish',sfx:['splash'],self:{hop:1.7},spawn:xs.map((bx,i)=>({id:'bub'+i,art:'s:bubble',x:bx,y:ys[i],from:[x,-14],main:1,next:popNode({finale:1})}))}; };
+      return {main:'duck',l1:[],
+        mainNode:{say:'duck',sfx:['animal:duck','splash'],self:{dive:1},spawn:[
+          {id:'fishL',art:'f:fish',x:-19,y:-14,from:[-19,8],main:1,next:FISH(-19)},
+          {id:'fishR',art:'f:fish',x:19,y:-14,from:[19,8],main:1,next:FISH(19)}]}}; },
+    // tractor: pig honks -> carrot / apple / banana roll out -> a hungry animal for each -> fed -> hearts
+    tractor(){ const mk=(food,voice,x,y,key,ax,ay,as)=>({id:food,art:'f:'+food,x:x,y:y,from:[4,-10],main:1,
+        next:{say:voice,sfx:['whoosh'],remove:[food],spawn:[{id:key,art:'a:'+key,x:ax,y:ay,s:as,from:[ax,ay+10],main:1,next:FED(key)}]}});
+      return {main:'pig',l1:[],
+        mainNode:{say:'pig',sfx:['animal:pig','honk'],self:{hop:1},spawn:[
+          mk('carrot','v-carrot',-22,-22,'bunny',-20,-26,.95),mk('apple','apple',0,-38,'horse',0,-34,.8),mk('banana','banana',22,-22,'goat',20,-26,.9)]}}; },
+    // fence: counting sheep jump the fence 1, 2, 3 -> stars
+    fence(){ const S3={say:'num-3',sfx:['animal:sheep'],self:{to:[-8,-30],s:.85,hop:1.3},spawn:HS(-16),finale:1};
+      const S2={say:'num-2',sfx:['animal:sheep'],self:{to:[8,-32],s:.85,hop:1.3},
+        spawn:[{id:'sheep3',art:'a:sheep',x:-26,y:-26,s:.85,from:[-34,-26],main:1,next:S3}]};
+      return {main:'sheep',l1:[],
+        mainNode:{say:'num-1',sfx:['animal:sheep'],self:{to:[24,-28],s:.85,hop:1.3},spawn:[{id:'sheep2',art:'a:sheep',x:-26,y:-26,s:.85,from:[-34,-26],main:1,next:S2}]}}; },
+    // tree: monkey shakes 3 apples down -> tap an apple -> heart -> pops into stars
+    tree(){ const APPLE={say:'apple',sfx:['twinkle'],remove:['self'],pose:{main:{hop:1.2}},
+        spawn:[{id:'heart',art:'s:heart',rel:1,x:0,y:-14,s:1.1,main:1,next:popNode({finale:1})}]};
+      return {main:'monkey',l1:[],
+        mainNode:{sfx:['giggle','squeak'],self:{hop:1.3},spawn:[-22,0,22].map((x,i)=>({id:'apple'+i,art:'f:apple',x:x,y:i===1?4:-2,from:[x,-44],main:1,next:APPLE}))}}; },
+    // doghouse: dog -> bone -> dog chews, cat pops out of the doghouse -> friends, hearts
+    doghouse(){ return {main:'dog',l1:[],
+      mainNode:{say:'dog',sfx:['animal:dog'],self:{hop:1},spawn:[{id:'bone',art:'f:bone',x:-20,y:-10,from:[-20,-34],main:1,
+        next:{say:'v-bone',sfx:['munch'],remove:['bone'],pose:{main:{hop:1.4}},spawn:[{id:'cat',art:'a:cat',x:14,y:-6,s:.85,from:[14,12],main:1,
+          next:{say:'cat',sfx:['animal:cat','giggle'],self:{hop:1},pose:{main:{hop:1}},spawn:HS(-14),finale:1}}]}}]}}; }
+  };
+  // numbers for the tests: how many tappable things (and how deep) a chain has
+  function chainStats(type){ const ch=CHAINS[type](); let nodes=1,maxD=1;
+    const walk=(n,d)=>{ nodes++; maxD=Math.max(maxD,d); (n.spawn||[]).forEach(s=>{ if(!s.ghost&&s.next)walk(s.next,d+1); }); };
+    walk(ch.mainNode,2); (ch.l1||[]).forEach(s=>s.next&&walk(s.next,2)); return {nodes,maxD}; }
+
+  class Actor{
+    constructor(o,spec,x,y,from,depth){
+      this.o=o; this.id=spec.id; this.art=spec.art; this.ghost=!!spec.ghost; this.main=!!spec.main; this.node=spec.next||null; this.depth=depth||2;
+      this.g=el('g',{},o.top); this.body=el('g',{},this.g); this.body.innerHTML=artFor(spec.art);
+      this.x=new Spring(from[0],170,15); this.y=new Spring(from[1],170,15); this.sc=new Spring(.05,190,13); this.op=new Spring(0,200,22);
+      this.x.t=x; this.y.t=y; this.sc.t=spec.s||1; this.op.t=1; this.r=spec.r||13; this.ph=rnd(0,6); this.gone=false; this.age=0; this.life=spec.ghost?1.7:0;
+      if(spec.drift)this.y.t=y+spec.drift;
+      this.rot=0; this.draw();
+    }
+    update(dt){ this.age+=dt; this.x.step(dt);this.y.step(dt);this.sc.step(dt);this.op.step(dt);
+      if(this.ghost&&this.age>this.life*.55)this.op.t=0;
+      this.rot=Math.sin(T*3+this.ph)*(this.node?4:1.5);
+      const hint=(!this.ghost&&this.node&&this.main&&hintT>6)?1+Math.sin(T*7+this.ph)*.12:1;
+      this.hs=hint; this.draw(); }
+    draw(){ this.g.setAttribute('transform','translate('+this.x.x+' '+this.y.x+') scale('+(this.sc.x*(this.hs||1))+') rotate('+this.rot+')'); this.g.setAttribute('opacity',clamp(this.op.x,0,1)); }
+    kill(){ this.gone=true; if(this.g.parentNode)this.g.remove(); }
+  }
+  const locToScreen=(o,lx,ly)=>[(o.bx+lx*o.s)/vbW*W,(o.by+ly*o.s)/vbH*H];
+  function mainPseudo(o){ return {id:'main',main:1,isMain:1,x:o.ax,y:o.y,sc:o.sc,op:o.op,node:null,r:14,gone:false,ghost:false,depth:2,art:'a:'+o.key}; }
+  function spawnActor(o,spec,base,depth){
+    const x=spec.rel?base.x+spec.x:spec.x, y=spec.rel?base.y+spec.y:spec.y;
+    const from=spec.from||[x,y+(spec.rel?6:10)];
+    const a=new Actor(o,spec,x,y,from,depth); o.actors.push(a); return a;
+  }
+  function playSfx(s,o,i){ if(s.indexOf('animal:')===0)Snd.animal(s.slice(7)); else if(s==='pop')Snd.pop(o.popN++); else if(s==='twinkle')Snd.twinkle(o.popN++); else if(Snd[s])Snd[s](); }
+  function findActor(o,id,self){ if(id==='self')return self; if(id==='main')return o.mainA; return o.actors.find(a=>a.id===id&&!a.gone); }
+  function hopActor(a,k){ a.y.v-=200*(k||1); }
+  function runNode(o,a,n){
+    if(n.say)Voice.play(n.say,120);
+    (n.sfx||[]).forEach((s,i)=>snd(()=>playSfx(s,o,i)));
+    const bx=a.x.t, by=a.y.t;    // snapshot: where this actor is, for things that appear next to it
+    const [px,py]=locToScreen(o,a.x.x,a.y.x), stars=n.fx==='stars';
+    sp.burst(px,py,SPARK_COLS,stars?34:16,stars?280:180,stars?11:8); if(stars)sp.ring(px,py,54,'#ffb6cf');
+    const sf=n.self;
+    if(sf){
+      if(sf.to){ a.x.t=sf.to[0]; a.y.t=sf.to[1]; }
+      if(sf.s)a.sc.t=sf.s;
+      if(sf.hop)hopActor(a,sf.hop);
+      if(sf.dive){ const oy=a.y.t; a.y.t=oy+16; a.op.t=0; later(o,1150,()=>{ a.y.t=oy; a.op.t=1; }); }
+    }
+    (n.remove||[]).forEach(id=>{ const t=findActor(o,id,a); if(!t)return; t.op.t=0; t.sc.t=(t.sc.t||1)*.4; t.node=null;
+      if(!t.isMain){ later(o,500,()=>{ t.kill(); o.actors=o.actors.filter(q=>q!==t); }); } else t.gone=true; });
+    if(n.pose)for(const id in n.pose){ const t=findActor(o,id,a); if(t&&n.pose[id].hop)hopActor(t,n.pose[id].hop); }
+    (n.spawn||[]).forEach((s,i)=>{ later(o,(n.ghostless?0:0)+i*140,()=>{ if(o.phase==='shown')spawnActor(o,s,{x:bx,y:by},(a.depth||2)+1); }); });
+    if(n.finale)finish(o,px,py);
+  }
+  function finish(o,px,py){
+    if(o.done)return; o.done=true;
+    sp.burst(px,py,SPARK_COLS,40,300,11); sp.ring(px,py,70,'#ffb6cf');
+    snd(()=>Snd.chime());
+    if(navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)try{navigator.vibrate([15,40,15])}catch(e){}
+    maybeAllDone();
+  }
+  // the celebration waits until every spot is finished AND nothing revealed is still waiting to be tapped
+  function pendingNodes(){ return spots.some(o=>o.phase==='shown'&&[o.mainA].concat(o.actors).some(a=>a&&!a.gone&&!a.ghost&&a.node)); }
+  function maybeAllDone(){ if(round==='play'&&spots.every(p=>p.done)&&!pendingNodes()){ round='allopen'; roundT=0; celebrate(); } }
+  // a tapped-out thing: it still hops, giggles and sparkles
+  function react(o,a){
+    hopActor(a,.9); snd(()=>Snd.giggle());
+    if(a.art&&a.art.charAt(0)==='a'&&T-lastSound>1.6){ lastSound=T; const k=a.art.slice(2); snd(()=>Snd.animal(k)); if(ANIMAL_KEYS.indexOf(k)>=0)Voice.play(k,500); }
+    const [px,py]=locToScreen(o,a.x.x,a.y.x); sp.burst(px,py,SPARK_COLS,10,170,8);
+  }
+  function hitActor(o,vx,vy){
+    const ppl=o.s*W/vbW, minR=44/ppl, lx=(vx-o.bx)/o.s, ly=(vy-o.by)/o.s; let best=null,bd=1e9;
+    for(const a of [o.mainA].concat(o.actors)){ if(!a||a.gone||a.ghost||a.op.x<.35)continue;
+      const R=Math.max(a.r*(a.isMain?1:Math.max(1,a.sc.x)),minR), d=Math.hypot(lx-a.x.x,ly-a.y.x)/R; if(d<1&&d<bd){bd=d;best=a;} }
+    return best;
+  }
+  function clearActors(o){ (o.actors||[]).forEach(a=>{ a.op.t=0; a.sc.t=.1; a.node=null; }); const list=o.actors; later(o,500,()=>{ list.forEach(a=>a.kill()); }); o.actors=[]; }
 
   /* ---------- scene: background + tap-anywhere extras ---------- */
   function build(){
@@ -829,7 +984,7 @@ const Farm=(()=>{
     spots=[];
   }
   function makeSpot(type){
-    const root=el('g',{},spotsLayer), inner=el('g',{},root); const s={type,root,inner};
+    const root=el('g',{},spotsLayer), inner=el('g',{},root), top=el('g',{},root); const s={type,root,inner,top,actors:[],done:false,popN:0};
     const wob={'filter':'url(#wob)'};
     if(type==='barn'){
       const body=el('g',wob,inner); body.innerHTML=Art.barnBody();
@@ -846,7 +1001,7 @@ const Farm=(()=>{
       s.front=el('g',wob,inner); s.front.innerHTML=Art.tractorRoof();    // roof + cab front lip in front of the animal
     } else {
       s.an=el('g',{},inner);
-      s.front=el('g',wob,inner); s.front.innerHTML=type==='hay'?Art.hay():type==='fence'?Art.fence():Art.bush();
+      s.front=el('g',wob,inner); s.front.innerHTML=type==='hay'?Art.hay():type==='fence'?Art.fence():type==='tree'?Art.tree():type==='doghouse'?Art.doghouse():Art.bush();
     }
     s.y=new Spring(0,150,14); s.ax=new Spring(0,150,14); s.sc=new Spring(.5,150,12); s.op=new Spring(0,200,22); s.door=new Spring(0,120,13); s.rot=0; s.shk=0;
     s.phase='hidden'; s.phaseT=0; s.key='cow'; s.shake=0; s.out=false; s.timers=[]; s.root.setAttribute('data-spot',type);
@@ -913,7 +1068,7 @@ const Farm=(()=>{
   function applyAll(){ for(const o of spots)apply(o); }
   function apply(o){
     o.root.setAttribute('transform',`translate(${o.bx} ${o.by}) scale(${o.s})`);
-    o.an.setAttribute('transform',`translate(${o.ax.x} ${o.y.x}) scale(${o.sc.x}) rotate(${o.rot})`);
+    o.an.setAttribute('transform',`translate(${o.ax.x} ${o.y.x}) scale(${o.sc.x*(1+(o.pulse||0))}) rotate(${o.rot})`);
     o.an.setAttribute('opacity',clamp(o.op.x,0,1));
     o.root.setAttribute('data-phase',o.phase);
     if(o.type==='barn'){
@@ -951,12 +1106,13 @@ const Farm=(()=>{
      spots stay open until all are open -> celebration with confetti -> new round. */
   function startRound(){
     spots.forEach(p=>{clearSpotTimers(p); p.root.remove();});
-    const types=shuffle(SPOT_TYPES).concat(shuffle(SPOT_TYPES)).slice(0,N_SPOTS);   // all 6 kinds, fresh order each round
+    const types=forceTypes?forceTypes.slice(0,N_SPOTS):shuffle(SPOT_TYPES).slice(0,N_SPOTS);   // 6 of the 8 spot kinds, fresh each round
     spots=types.map(makeSpot);
-    const keys=shuffle(ANIMAL_KEYS);
     spots.forEach((p,i)=>{
-      p.idx=i; p.key=keys[i]; p.phase='hidden'; p.phaseT=0; p.shake=0;
-      p.an.innerHTML=Art.animals[p.key]();
+      p.chain=CHAINS[p.type]();
+      p.idx=i; p.key=p.chain.main; p.phase='hidden'; p.phaseT=0; p.shake=0; p.done=false; p.popN=0; p.actors=[]; p.pulse=0;
+      p.mainA=mainPseudo(p);
+      p.an.innerHTML=artOf(p.key);
       hiddenPose(p); p.y.x=p.y.t;p.ax.x=p.ax.t;p.sc.x=p.sc.t;p.op.x=0;p.door.x=0;p.rot=0;p.out=false;p.shk=0;
       if(p.type==='barn')setClipped(p,true);
     });
@@ -972,14 +1128,16 @@ const Farm=(()=>{
     if(T-lastPeek>1.4){ snd(()=>Snd.peekaboo()); lastPeek=T; }
     snd(()=>Snd.animal(o.key));
     if(o.type==='tractor') later(o,420,()=>snd(()=>Snd.honk()));
-    Voice.play(o.key,o.type==='tractor'?950:650);
+    if(ANIMAL_KEYS.indexOf(o.key)>=0)Voice.play(o.key,o.type==='tractor'?950:650);
     const [x,y]=pos(o); sp.burst(x,y-40*sc,SPARK_COLS,28,260,10); sp.ring(x,y-30,60,'#ffb6cf');
     if(navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)try{navigator.vibrate([15,40,15])}catch(e){}
     textEl.setAttribute('opacity',1);
-    if(spots.every(p=>p.phase==='shown')){ round='allopen'; roundT=0; celebrate(); }
+    // level 1 of the chain is open: tap the animal (and anything else that came out) to go deeper
+    o.mainA.node=o.chain.mainNode; o.mainA.gone=false;
+    later(o,520,()=>{ (o.chain.l1||[]).forEach((sp_,i)=>later(o,i*160,()=>{ if(o.phase==='shown')spawnActor(o,sp_,{x:0,y:0},2); })); });
   }
   function hideSpot(o){
-    clearSpotTimers(o);
+    clearSpotTimers(o); clearActors(o);
     const wasOut=o.out; o.phase='hiding'; o.phaseT=0; hiddenPose(o);
     if(o.type==='barn'){ if(wasOut){ o.door.t=1.02; later(o,420,()=>{ if(o.phase==='hiding'){setClipped(o,true);o.door.t=0;} }); } else setClipped(o,true); }
   }
@@ -1024,21 +1182,30 @@ const Farm=(()=>{
   function tapAt(x,y){
     sp.burst(x,y,SPARK_COLS,7,70,6);
     const [vx,vy]=toVB(x,y);
+    const o0=spotAt(vx,vy);
+    // things that came out of a spot are checked first (they can stick out of their own cell, e.g. bubbles above the pond)
+    let ho=null,ha=null,hd=1e9;
+    for(const q of spots){ if(q.phase!=='shown')continue; const h=hitActor(q,vx,vy); if(!h)continue;
+      const d=Math.hypot((vx-q.bx)/q.s-h.x.x,(vy-q.by)/q.s-h.y.x)/Math.max(1,h.r); if(d<hd){hd=d;ho=q;ha=h;} }
+    if(ha){ touch(ho,ha); return; }
     const ex=extraAt(vx,vy); if(ex){ doExtra(ex); return; }
-    const o=spotAt(vx,vy); if(!o)return;
-    if(o.phase==='hidden'&&round==='play'){ reveal(o); return; }
-    if(o.phase==='shown'){   // already open: the animal giggles and bounces, stays open
-      o.y.v-=200; o.shake=.8; snd(()=>Snd.giggle());
-      if(T-lastSound>1.6){snd(()=>Snd.animal(o.key)); Voice.play(o.key,500); lastSound=T;}
-      const [px,py]=pos(o); sp.burst(px,py-40*sc,SPARK_COLS,14,200,9);
-      if(navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)try{navigator.vibrate(10)}catch(e){}
+    const o=o0; if(!o)return;
+    if(o.phase==='hidden'&&round==='play'){ hintT=0; reveal(o); return; }
+    if(o.phase==='shown'){   // cover or empty part of an open spot: the nearest thing there reacts, nothing is a dead end
+      hintT=0; let best=null,bd=1e9;
+      for(const a of [o.mainA].concat(o.actors)){ if(!a||a.gone||a.ghost||a.op.x<.35)continue; const d=Math.hypot((vx-o.bx)/o.s-a.x.x,(vy-o.by)/o.s-a.y.x); if(d<bd){bd=d;best=a;} }
+      if(best)react(o,best); else snd(()=>Snd.tap());
       return;
     }
     snd(()=>Snd.tap());
   }
+  function touch(o,a){ hintT=0; if(a.node){ const n=a.node; a.node=null; runNode(o,a,n); } else react(o,a); maybeAllDone(); }
   function update(dt){
     T+=dt; roundT+=dt; hintT+=dt;
-    for(const o of spots){o.y.step(dt);o.ax.step(dt);o.sc.step(dt);o.op.step(dt);o.door.step(dt);o.phaseT+=dt;}
+    for(const o of spots){o.y.step(dt);o.ax.step(dt);o.sc.step(dt);o.op.step(dt);o.door.step(dt);o.phaseT+=dt;
+      for(const a of o.actors)a.update(dt);
+      if(o.actors.some(a=>a.gone||(a.ghost&&a.age>a.life))){ o.actors.forEach(a=>{ if(a.ghost&&a.age>a.life)a.kill(); }); o.actors=o.actors.filter(a=>!a.gone); }
+      o.pulse=(o.phase==='shown'&&o.mainA&&o.mainA.node&&hintT>6)?.05+Math.sin(T*7)*.06:0; }
     if(round==='allopen'&&roundT>3.6){ Prog.roundDone('farm'); round='resetting'; roundT=0; spots.forEach(hideSpot); textEl.setAttribute('opacity',0); }
     else if(round==='resetting'&&roundT>1.1){ startRound(); }
     spots.forEach((o,i)=>{
@@ -1081,7 +1248,10 @@ const Farm=(()=>{
   fx.style.pointerEvents='none';
   $('farm').addEventListener('pointerdown',e=>{ if(!run)return; e.preventDefault(); snd(()=>Snd.resume()); tapAt(e.clientX,e.clientY); });
   window.addEventListener('resize',()=>{ if(run)layout(); });
-  return {start,stop,get state(){return round},_spots:()=>spots.map(o=>[o.type,o.phase,o.key])};
+  return {start,stop,get state(){return round},_spots:()=>spots.map(o=>[o.type,o.phase,o.key,o.done]),
+    _types:()=>SPOT_TYPES.slice(),_stats:chainStats,_force:t=>{ forceTypes=t; startRound(); },
+    _targets:()=>spots.map(o=>({type:o.type,phase:o.phase,done:!!o.done,cover:[(o.cx0+o.cx1)/2/vbW*W,(o.cy0+o.cy1)/2/vbH*H],
+      actors:(o.phase==='shown'&&o.mainA?[o.mainA].concat(o.actors):[]).filter(a=>!a.gone&&!a.ghost&&a.op.x>.35).map(a=>{ const p=locToScreen(o,a.x.x,a.y.x); return {id:a.id,node:!!a.node,main:!!a.main,depth:a.depth,x:p[0],y:p[1]}; })}))};
 })();
 
 /* =====================================================================
