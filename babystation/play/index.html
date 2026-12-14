@@ -386,9 +386,9 @@ const Snd=(()=>{
 })();
 
 /* =====================================================================
-   SPOKEN NAMES  (pre-generated short clips in audio/, English, test voice
-   en-US-AnaNeural via edge-tts - the store build needs a commercially
-   licensed voice). Local files only: no runtime network TTS, no speechSynthesis.
+   SPOKEN NAMES  (pre-generated short clips in audio/, English, test voice:
+   Kokoro af_bella at speed 0.85, post-processed with ffmpeg - the store build
+   needs a commercially licensed voice). Local files only: no runtime network TTS, no speechSynthesis.
    One clip at a time: a new request stops the previous clip.
    ===================================================================== */
 const Voice=(()=>{
@@ -2033,6 +2033,8 @@ const Prog=(()=>{
   function save(){ try{ localStorage.setItem(KEY,JSON.stringify(d)); }catch(e){} }
   let cur=null;
   const PRAISE=['v-yay','v-hooray','v-greatjob','v-welldone','v-amazing','v-youdidit','v-wow'];
+  // Animal Snack Time ("Feed me") skips v-greatjob: that clip has a long buzzy tail and was judged unclear there.
+  const praiseFor=id=>pick(id==='snack'?PRAISE.filter(k=>k!=='v-greatjob'):PRAISE);
   const hud=$('lvlhud'), fx=$('lvlfxc'), fg=fx.getContext('2d');
   let parts=[], fxRun=false, fxT=0, fxLast=0, big=null;
 
@@ -2057,14 +2059,14 @@ const Prog=(()=>{
       if(sticker>=0){ d.stickers.push(sticker); s.stickers++; }
     }
     save(); renderHud(); badges();
-    if(levelUp) celebrate(sticker); else miniCheer();
+    if(levelUp) celebrate(sticker,id); else miniCheer(id);
     return levelUp;
   }
-  function miniCheer(){ G2.safe(()=>Snd.giggle()); Voice.play(pick(PRAISE),200); }
-  function celebrate(sticker){
+  function miniCheer(id){ G2.safe(()=>Snd.giggle()); Voice.play(praiseFor(id),200); }
+  function celebrate(sticker,id){
     startFx(sticker);
     G2.safe(()=>{ Snd.chime(); setTimeout(()=>Snd.giggle(),350); });
-    Voice.play(pick(PRAISE),250);
+    Voice.play(praiseFor(id),250);
     if(sticker!=null&&sticker>=0) Voice.play('v-sticker',1900,true);
   }
   function startFx(sticker){
@@ -2491,6 +2493,11 @@ const Snack=(()=>{
   const fimg=f=>fimgs[f]||(fimgs[f]=G2.svgImg(FOOD_ART[f],'-20 -20 40 40'));
   let W=0,H=0,run=false,raf=0,last=0,T=0,sp=new Sparkles(),cf=new Confetti();
   let animal='bunny', want='carrot', foods=[], ptrs=new Map(), state='play', stT=0, snacks=0, need=3, belly=[], askT=0, hop=0, hearts=[], lastAnimal='';
+  let lastWant='', lastPat=-1, reprompted=false, wrongSaid=false;
+  const ALL_FOODS=Object.values(FOODS);
+  // every snack asks for a different food than the one before
+  let prevWant='';
+  function nextWant(){ const ks=ALL_FOODS.filter(f=>f!==lastWant&&f!==prevWant); prevWant=lastWant; lastWant=pick(ks); return lastWant; }
   const A={x:0,y:0,s:200};
   function resize(){ ({W,H}=G2.fit(cv,g)); layout(); }
   function layout(){
@@ -2500,7 +2507,12 @@ const Snack=(()=>{
     } else { A.s=Math.min(H*.6,W*.36); A.x=W*.3; A.y=H*.52;
       const fs=Math.min(H/n*.6,W*.12,120); foods.forEach((f,i)=>{ f.hx=W*.78; f.hy=cr.bottom+8+(H-cr.bottom-16)*(i+.5)/n; f.s=fs; if(!f.drag&&!f.ret){f.x=f.hx;f.y=f.hy;} }); }
   }
-  function ask(){ askT=0; Voice.play('v-feed',150); Voice.play(FV[want],950,true); }
+  // three phrasings ("Feed me! Carrot!", "Carrot!", "Carrot! Feed me!"), never the same one twice in a row
+  function ask(){ askT=0; reprompted=false; wrongSaid=false;
+    const pat=(lastPat+1+Math.floor(Math.random()*2))%3; lastPat=pat; const fv=FV[want];
+    if(pat===0){ Voice.play('v-feed',150); Voice.play(fv,950,true); }
+    else if(pat===1){ Voice.play(fv,150); }
+    else { Voice.play(fv,150); Voice.play('v-feed',1050,true); } }
   function newTray(){
     const L=Prog.diff('snack');
     const n=Math.min(5,2+Math.floor(L*3.2)+ (Math.random()<.3?1:0));
@@ -2510,7 +2522,7 @@ const Snack=(()=>{
     ptrs.clear(); layout();
   }
   function newAnimal(){
-    const ks=Object.keys(FOODS).filter(k=>k!==lastAnimal); animal=pick(ks); lastAnimal=animal; want=FOODS[animal];
+    const ks=Object.keys(FOODS).filter(k=>k!==lastAnimal); animal=pick(ks); lastAnimal=animal; want=nextWant();
     snacks=0; need=3+Math.min(2,Math.floor(Prog.diff('snack')*2.5)); belly=[]; hop=1; state='play'; stT=0; newTray(); ask();
   }
   function foodAt(x,y){ for(let i=foods.length-1;i>=0;i--){const f=foods[i]; if(Math.hypot(x-f.x,y-f.y)<Math.max(f.s*.75,36))return f;} return null; }
@@ -2522,18 +2534,18 @@ const Snack=(()=>{
         snacks++; belly.push(f.f); hop=1; G2.safe(()=>Snd.munch()); buzz([10,40,10]);
         sp.burst(mx,my,SPARK_COLS,16,A.s*.5,A.s*.035);
         for(let i=0;i<3;i++) hearts.push({x:A.x+rnd(-A.s*.2,A.s*.2),y:A.y-A.s*.25,vy:-rnd(40,80),age:-i*.2,s:A.s*.08});
-        if(AV[animal])Voice.play(AV[animal],900);
         if(snacks>=need){ state='done'; stT=0; cf.burst(W,H,90); Prog.roundDone('snack'); }
-        else { newTray(); setTimeout(()=>{ if(run&&state==='play')ask(); },1500); }
+        else { want=nextWant(); newTray(); askT=0; setTimeout(()=>{ if(run&&state==='play')ask(); },1500); }
         f.ret=1; return;
       }
-      G2.safe(()=>Snd.tap()); f.ret=1; setTimeout(()=>{ if(run&&state==='play')ask(); },500); return;
+      G2.safe(()=>Snd.tap()); f.ret=1; hop=.6; askT=0; if(!wrongSaid){ wrongSaid=true; Voice.play(FV[want],450); } return;
     }
     f.ret=1;
   }
   function frame(ts){
     if(!run)return; const dt=Math.max(0,Math.min(.05,(ts-last)/1000||0)); last=ts; T+=dt; stT+=dt; askT+=dt; hop=Math.max(0,hop-dt*2);
-    if(state==='play'&&askT>10) ask();
+    // idle for a while: say the food once more, then stay quiet until the next snack
+    if(state==='play'&&!reprompted&&askT>16&&!ptrs.size){ reprompted=true; Voice.play(FV[want],0); }
     if(state==='done'&&stT>3.2) newAnimal();
     G2.bg(g,W,H,'#e9f8e0','#fff7e6','#ffeede');
     // grass
@@ -2562,7 +2574,7 @@ const Snack=(()=>{
     raf=requestAnimationFrame(frame);
   }
   cv.addEventListener('pointerdown',e=>{ if(!run)return; e.preventDefault(); G2.safe(()=>Snd.resume());
-    const [x,y]=G2.local(cv,e); const f=foodAt(x,y);
+    const [x,y]=G2.local(cv,e); const f=foodAt(x,y); askT=0;
     if(f&&!f.drag){ f.drag=e.pointerId; f.ret=0; f.ox=f.x-x; f.oy=f.y-y; ptrs.set(e.pointerId,f); try{cv.setPointerCapture(e.pointerId)}catch(_){} G2.safe(()=>Snd.tap()); Voice.play(FV[f.f]); }
     else if(Math.hypot(x-A.x,y-A.y)<A.s*.5){ hop=1; if(AV[animal])G2.safe(()=>Snd.animal(animal)); ask(); }
     else sp.burst(x,y,SPARK_COLS,3,40,5); });
@@ -2570,7 +2582,7 @@ const Snack=(()=>{
   const end=e=>{ const f=ptrs.get(e.pointerId); if(!f)return; ptrs.delete(e.pointerId); drop(f); };
   ['pointerup','pointercancel','lostpointercapture'].forEach(n=>cv.addEventListener(n,end));
   window.addEventListener('resize',()=>{ if(run)resize(); });
-  function start(){ ({W,H}=G2.fit(cv,g)); lastAnimal=''; newAnimal(); sp=new Sparkles(); cf=new Confetti(); hearts=[]; run=true; last=performance.now(); cancelAnimationFrame(raf); raf=requestAnimationFrame(frame); }
+  function start(){ ({W,H}=G2.fit(cv,g)); lastAnimal=''; lastWant=''; prevWant=''; lastPat=-1; newAnimal(); sp=new Sparkles(); cf=new Confetti(); hearts=[]; run=true; last=performance.now(); cancelAnimationFrame(raf); raf=requestAnimationFrame(frame); }
   function stop(){ run=false; cancelAnimationFrame(raf); ptrs.clear(); }
   return {start,stop,_state:()=>({state,animal,want,snacks,need,A:[Math.round(A.x),Math.round(A.y),Math.round(A.s)],foods:foods.map(f=>[f.f,Math.round(f.x),Math.round(f.y)])})};
 })();
